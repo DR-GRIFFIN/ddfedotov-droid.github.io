@@ -81,6 +81,38 @@ def cmd_receipts(args):
     asyncio.run(run())
 
 
+def funnel_url() -> str | None:
+    """Адрес Tailscale Funnel этого Mac, если он включён."""
+    import os
+
+    for exe in (shutil.which("tailscale"), "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        if exe and os.path.exists(exe):
+            out = subprocess.run([exe, "funnel", "status"], capture_output=True, text=True).stdout
+            m = re.search(r"https://[\w.-]+\.ts\.net(?::\d+)?", out)
+            if m:
+                return m.group(0)
+    return None
+
+
+def cmd_shortcut(args):
+    """Готовая подписанная команда «Джарвис» для iPhone на Рабочем столе."""
+    from pathlib import Path
+
+    from .shortcut import write_signed
+
+    cfg = load_config()
+    url = args.url or funnel_url()
+    if not url:
+        sys.exit("Не нашёл адрес Funnel. Укажите его: ./jarvis.sh shortcut https://oldmac.….ts.net")
+    if len(cfg.access_key) < 24:
+        sys.exit("В config.toml нет ключа доступа: ./jarvis.sh key")
+    out = write_signed(url, cfg.access_key, Path.home() / "Desktop" / "Джарвис.shortcut")
+    print(f"Готово: {out}")
+    print(f"Адрес сервера в команде: {url}")
+    print("Отправьте файл на iPhone через AirDrop (правый клик → Поделиться → AirDrop) и нажмите «Добавить команду».")
+    print("В файле лежит ключ доступа — никому его не пересылайте.")
+
+
 def cmd_blink_login(args):
     from .tools.blink import interactive_login
 
@@ -172,6 +204,9 @@ def main(argv=None):
     a.set_defaults(fn=cmd_ask)
     sub.add_parser("blink-login", help="войти в Blink").set_defaults(fn=cmd_blink_login)
     sub.add_parser("receipts", help="загрузить новые чеки из папки").set_defaults(fn=cmd_receipts)
+    sh = sub.add_parser("shortcut", help="создать команду «Джарвис» для iPhone")
+    sh.add_argument("url", nargs="?", help="адрес сервера (по умолчанию — из Tailscale Funnel)")
+    sh.set_defaults(fn=cmd_shortcut)
     k = sub.add_parser("key", help="показать или создать ключ доступа")
     k.add_argument("--new", action="store_true", help="создать новый ключ (старый перестанет работать)")
     k.set_defaults(fn=cmd_key)

@@ -214,3 +214,30 @@ def test_recent_events_include_usb_clips(monkeypatch):
     res = run(Toolbox(blink.make_tools(svc)).run("blink_recent_events", {"hours": 24, "with_pictures": False}, TurnContext(1, "web")))
     assert "Записей за 24 ч: 1." in res.text
     assert "Входная дверь" in res.text and "флешка" in res.text and "Двор" not in res.text
+
+
+def test_shortcut_plist_structure():
+    import plistlib
+
+    from jarvis.shortcut import OBJ, build
+
+    wf = build("https://oldmac.example.ts.net/", "k" * 40)
+    plistlib.dumps(wf, fmt=plistlib.FMT_BINARY)  # сериализуется
+    ids = [a["WFWorkflowActionIdentifier"] for a in wf["WFWorkflowActions"]]
+    assert ids == [
+        "is.workflow.actions.dictatetext",
+        "is.workflow.actions.downloadurl",
+        "is.workflow.actions.getvalueforkey",
+        "is.workflow.actions.speaktext",
+        "is.workflow.actions.showresult",
+    ]
+    dictate, http, getkey, speak, _ = (a["WFWorkflowActionParameters"] for a in wf["WFWorkflowActions"])
+    assert http["WFURL"] == "https://oldmac.example.ts.net/api/ask"
+    header = http["WFHTTPHeaders"]["Value"]["WFDictionaryFieldValueItems"][0]
+    assert header["WFKey"]["Value"]["string"] == "Authorization"
+    assert header["WFValue"]["Value"]["string"] == "Bearer " + "k" * 40
+    text_field = http["WFJSONValues"]["Value"]["WFDictionaryFieldValueItems"][0]["WFValue"]["Value"]
+    assert text_field["string"] == OBJ
+    assert text_field["attachmentsByRange"]["{0, 1}"]["OutputUUID"] == dictate["UUID"]
+    assert getkey["WFInput"]["Value"]["OutputUUID"] == http["UUID"]
+    assert speak["WFText"]["Value"]["attachmentsByRange"]["{0, 1}"]["OutputUUID"] == getkey["UUID"]
