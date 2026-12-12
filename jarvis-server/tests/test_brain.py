@@ -153,3 +153,24 @@ def test_memory_facts_go_into_system_prompt(cfg):
 
     fake = run(go())
     assert "№1: В спальне любит 19 градусов" in fake.requests[0]["body"]["system"]
+
+
+def test_glasses_photo_is_sent_with_question(cfg):
+    import base64
+
+    async def go():
+        fake = FakeAnthropic()
+        fake.replies = [text_msg("Это огурец.")]
+        brain, db = await make_brain(cfg, fake)
+        photo = base64.b64encode(b"\xff\xd8\xff fake jpeg").decode()
+        r = await brain.ask("Что это?", source="glasses", attachments=[{"name": "glasses.jpg", "mime": "image/jpeg", "data": photo}])
+        await fake.close()
+        return fake, db, r
+
+    fake, db, r = run(go())
+    content = fake.requests[0]["body"]["messages"][-1]["content"]
+    assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/jpeg"
+    assert "устройство: очки с камерой" in content[-1]["text"]
+    assert r["reply"] == "Это огурец."
+    stored = db.recent_messages()[0]["content"]
+    assert "glasses.jpg" in stored and "fake jpeg" not in stored  # сам снимок в историю не попадает
